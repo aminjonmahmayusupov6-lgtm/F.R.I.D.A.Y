@@ -16,10 +16,7 @@ MODEL = os.getenv("COHERE_MODEL", "command-a-plus-05-2026")
 PUBLIC_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 
-if not TELEGRAM_TOKEN or not COHERE_API_KEY:
-    raise RuntimeError("Set TELEGRAM_BOT_TOKEN and COHERE_API_KEY in the service environment.")
-
-ai = cohere.ClientV2(api_key=COHERE_API_KEY)
+ai = cohere.ClientV2(api_key=COHERE_API_KEY) if COHERE_API_KEY else None
 history = defaultdict(lambda: deque(maxlen=12))
 telegram = httpx.AsyncClient(timeout=25.0)
 
@@ -41,6 +38,8 @@ async def send_message(chat_id: int, text: str):
         response.raise_for_status()
 
 async def ask_cohere(chat_id: int, user_text: str) -> str:
+    if ai is None:
+        return "Bot hali sozlanmagan. Render Environment bo‘limiga COHERE_API_KEY qo‘shing."
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages.extend(list(history[chat_id]))
     messages.append({"role": "user", "content": user_text})
@@ -57,7 +56,7 @@ async def ask_cohere(chat_id: int, user_text: str) -> str:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if PUBLIC_URL:
+    if PUBLIC_URL and TELEGRAM_TOKEN:
         payload = {"url": f"{PUBLIC_URL}/telegram/webhook"}
         if WEBHOOK_SECRET:
             payload["secret_token"] = WEBHOOK_SECRET
@@ -68,7 +67,7 @@ async def lifespan(app: FastAPI):
         result.raise_for_status()
         logger.info("Telegram webhook configured.")
     else:
-        logger.warning("RENDER_EXTERNAL_URL is missing; webhook was not configured.")
+        logger.warning("Set TELEGRAM_BOT_TOKEN and COHERE_API_KEY in Render Environment to activate the bot.")
     yield
     await telegram.aclose()
 
