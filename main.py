@@ -1,5 +1,6 @@
 import os
 import logging
+import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
@@ -9,6 +10,8 @@ from fastapi import FastAPI, Request, HTTPException
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("friday")
+# httpx request logs include the Telegram bot token in the request URL.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 COHERE_API_KEY = os.getenv("COHERE_API_KEY", "")
@@ -24,8 +27,11 @@ SYSTEM_PROMPT = (
     "You are F.R.I.D.A.Y., a helpful, calm, intelligent assistant inspired by "
     "Tony Stark's AI. You are not the real Marvel character. Reply in the user's "
     "language, especially Uzbek when the user writes Uzbek. Be clear, practical, "
-    "and concise. Never claim to have performed actions you cannot perform."
+    "and concise. Never claim to have performed actions you cannot perform. "
+    "If asked who created you, who made you, or who your creator is, reply exactly: "
+    "M.Z INDASTRUES"
 )
+
 
 async def send_message(chat_id: int, text: str):
     # Telegram message limit is 4096 characters.
@@ -37,22 +43,38 @@ async def send_message(chat_id: int, text: str):
         )
         response.raise_for_status()
 
+
 async def ask_cohere(chat_id: int, user_text: str) -> str:
     if ai is None:
         return "Bot hali sozlanmagan. Render Environment bo‘limiga COHERE_API_KEY qo‘shing."
+
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages.extend(list(history[chat_id]))
     messages.append({"role": "user", "content": user_text})
 
-    response = await __import__("asyncio").to_thread(
+    response = await asyncio.to_thread(
         ai.chat,
         model=MODEL,
         messages=messages,
     )
-    answer = response.message.content[0].text.strip()
+
+    # Cohere may return thinking or other non-text content before the text.
+    # Extract only actual text blocks instead of assuming content[0].text exists.
+    content = getattr(getattr(response, "message", None), "content", None) or []
+    text_parts = []
+    for item in content:
+        item_text = getattr(item, "text", None)
+        if isinstance(item_text, str) and item_text.strip():
+            text_parts.append(item_text.strip())
+
+    answer = "\n".join(text_parts).strip()
+    if not answer:
+        raise ValueError("Cohere returned no text response")
+
     history[chat_id].append({"role": "user", "content": user_text})
     history[chat_id].append({"role": "assistant", "content": answer})
-    return answer or "Kechirasiz, hozir javob tayyorlay olmadim."
+    return answer
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -67,15 +89,20 @@ async def lifespan(app: FastAPI):
         result.raise_for_status()
         logger.info("Telegram webhook configured.")
     else:
-        logger.warning("Set TELEGRAM_BOT_TOKEN and COHERE_API_KEY in Render Environment to activate the bot.")
+        logger.warning(
+            "Set TELEGRAM_BOT_TOKEN and COHERE_API_KEY in Render Environment to activate the bot."
+        )
     yield
     await telegram.aclose()
 
+
 app = FastAPI(title="F.R.I.D.A.Y. Telegram AI", lifespan=lifespan)
+
 
 @app.get("/")
 async def health():
     return {"status": "online", "bot": "F.R.I.D.A.Y."}
+
 
 @app.post("/telegram/webhook")
 async def telegram_webhook(request: Request):
@@ -102,7 +129,10 @@ async def telegram_webhook(request: Request):
         return {"ok": True}
 
     if text.startswith("/help"):
-        await send_message(chat_id, "Savolingizni oddiy xabar sifatida yuboring. /clear bu suhbat xotirasini tozalaydi.")
+        await send_message(
+            chat_id,
+            "Savolingizni oddiy xabar sifatida yuboring. /clear bu suhbat xotirasini tozalaydi.",
+        )
         return {"ok": True}
 
     if text.startswith("/clear"):
@@ -115,6 +145,9 @@ async def telegram_webhook(request: Request):
         await send_message(chat_id, answer)
     except Exception:
         logger.exception("Message processing failed")
-        await send_message(chat_id, "Hozir javob berishda xatolik yuz berdi. Birozdan keyin yana urinib ko'ring.")
+        await send_message(
+            chat_id,
+            "Hozir javob berishda xatolik yuz berdi. Birozdan keyin yana urinib ko'ring.",
+        )
 
     return {"ok": True}
