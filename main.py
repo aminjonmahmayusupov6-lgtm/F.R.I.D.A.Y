@@ -1,5 +1,4 @@
 import os
-import re
 import logging
 import asyncio
 from collections import defaultdict, deque
@@ -69,8 +68,8 @@ def format_search_results(results: list[dict]) -> str:
         url = (item.get("href") or item.get("url") or "").strip()
         body = (item.get("body") or "").strip()
         if url:
-            lines.append(f"- {title}\\n  {body}\\n  URL: {url}")
-    return "\\n".join(lines)
+            lines.append(f"- {title}\n  {body}\n  URL: {url}")
+    return "\n".join(lines)
 
 
 async def send_message(chat_id: int, text: str):
@@ -104,7 +103,7 @@ async def ask_cohere(chat_id: int, user_text: str) -> str:
     current_content = user_text
     if web_results:
         current_content += (
-            "\\n\\nWEB SEARCH RESULTS (use these sources and cite their URLs):\\n"
+            "\n\nWEB SEARCH RESULTS (use these sources and cite their URLs):\n"
             + format_search_results(web_results)
         )
     messages.append({"role": "user", "content": current_content})
@@ -123,7 +122,7 @@ async def ask_cohere(chat_id: int, user_text: str) -> str:
         if isinstance(item_text, str) and item_text.strip():
             text_parts.append(item_text.strip())
 
-    answer = "\\n".join(text_parts).strip()
+    answer = "\n".join(text_parts).strip()
     if not answer:
         raise ValueError("Cohere returned no text response")
 
@@ -137,7 +136,7 @@ async def ask_cohere(chat_id: int, user_text: str) -> str:
                 seen.add(url)
                 source_lines.append(f"• {title}: {url}")
         if source_lines:
-            answer += "\\n\\nManbalar:\\n" + "\\n".join(source_lines[:5])
+            answer += "\n\nManbalar:\n" + "\n".join(source_lines[:5])
 
     history[chat_id].append({"role": "user", "content": user_text})
     history[chat_id].append({"role": "assistant", "content": answer})
@@ -190,9 +189,9 @@ async def telegram_webhook(request: Request):
     if text.startswith("/start"):
         await send_message(
             chat_id,
-            "Salom! Men F.R.I.D.A.Y. — sizning AI yordamchingizman.\\n"
-            "Menga istalgan savolingizni yozing. Kerak bo‘lsa internetdan ham qidiraman.\\n\\n"
-            "/help — yordam\\n/clear — suhbat xotirasini tozalash",
+            "Salom! Men F.R.I.D.A.Y. — sizning AI yordamchingizman.\n"
+            "Menga istalgan savolingizni yozing. Kerak bo‘lsa internetdan ham qidiraman.\n\n"
+            "/help — yordam\n/clear — suhbat xotirasini tozalash",
         )
         return {"ok": True}
 
